@@ -1,0 +1,18 @@
+FHub para Linux - Avisos de terceiros
+=====================================
+
+O FHub em si é distribuído sob a GNU General Public License v3.0
+(arquivo LICENSE).
+
+Nenhuma biblioteca de terceiros vai junto com o programa. Ele usa as que já
+estão no sistema: Python, PyGObject, GTK 4, libadwaita, GStreamer, PipeWire,
+BlueZ e OpenSSL.
+
+Referência usada para o protocolo local da lâmpada (código reescrito):
+
+tinytuya
+  MIT License
+  https://github.com/jasonacox/tinytuya
+
+Arno, Elgin, Robobloq e Tuya são marcas dos seus donos. O FHub não tem
+ligação com nenhum deles.

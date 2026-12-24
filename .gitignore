@@ -1,0 +1,17 @@
+# personal settings, keys, logs and internal notes never leave the PC
+docs/
+dist/
+CLAUDE.md
+AGENTS.md
+.claude/
+__pycache__/
+config.json*
+devices.json*
+tinytuya.json*
+*.guardado
+*.log
+*.bak
+*.zip
+*.tar.gz
+.vscode/
+.idea/
