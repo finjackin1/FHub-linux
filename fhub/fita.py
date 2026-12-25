@@ -71,12 +71,12 @@ class Fita:
         self._t = threading.Thread(target=self._rodar, name="fita", daemon=True)
 
     def iniciar(self): self._t.start()
-    def encerrar(self): self._fim.set(); self._t.join(3)
+    def encerrar(self): self._fim.set(); self.captura.novo.set(); self._t.join(3)
 
     def definir(self, **k):
         self.c.update(k)
         if "brilho" in k: self._brilho = True
-        self.cfg.gravar(); self.mudou()
+        self.captura.novo.set(); self.cfg.gravar(); self.mudou()
 
     def _estado(self, conectada, erro=""):
         if (conectada, erro) != (self.conectada, self.erro):
@@ -86,7 +86,7 @@ class Fita:
     def _rodar(self):
         disp, cores, apagada, envio, prox_dpms, dpms = None, Cores(self.c), False, 0, 0, False
         while not self._fim.is_set():
-            t0 = time.monotonic()
+            t0 = time.monotonic(); self.captura.novo.clear()
             try:
                 if disp is None:
                     caminho = achar()
@@ -109,7 +109,9 @@ class Fita:
                     self.ultimas, apagada = novas, False
                 elif not apagada:
                     disp.perguntar(p_desligar()); self.ultimas, apagada = [], True
-                self._fim.wait(max(.001, (1 / self.FPS if novas else .1) - (time.monotonic() - t0)))
+                self._fim.wait(max(.001, 1 / self.FPS - (time.monotonic() - t0)))
+                # cor já assentada: dorme até vir imagem nova ou um ajuste (no máximo 0,1 s, para os sinais da fita e do monitor)
+                if not novas or cores.assentada: self.captura.novo.wait(max(.001, .1 - (time.monotonic() - t0)))
             except PermissionError:
                 self._estado(False, "Sem permissão no USB (rode instalar.sh)"); self._fim.wait(3)
             except OSError as e:

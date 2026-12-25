@@ -4,10 +4,10 @@ Fita de LED, ventilador e lâmpada numa janela só, com atalhos de teclado e com
 
 ## O que ele faz
 
-- **Fita:** acompanha as cores da tela ou fica numa cor fixa. Também apaga e acende os monitores (só no KDE).
+- **Fita:** acompanha as cores da tela ou fica numa cor fixa. Também apaga e acende os monitores.
 - **Ventilador:** velocidades, timer e rotinas pelo Bluetooth.
 - **Lâmpada:** liga, desliga, intensidade, temperatura e cor pela rede de casa, sem nuvem.
-- **Atalhos globais** no KDE Plasma e no COSMIC.
+- **Atalhos globais** no KDE Plasma, no COSMIC e no GNOME. Nos outros ambientes, crie o atalho nas configurações do sistema com o comando, por exemplo `fhub ventilador alternar`.
 
 ## Aparelhos
 
@@ -21,10 +21,10 @@ Foi feito para estes modelos. Outros podem não funcionar.
 
 ## Requisitos
 
-- KDE Plasma 6 ou COSMIC, em Wayland, com systemd e PipeWire.
+- Linux com systemd e PipeWire. Funciona melhor no KDE Plasma 6 e no COSMIC, em Wayland.
 - Python 3 com PyGObject, GTK 4, libadwaita e GStreamer.
 - BlueZ, só para o ventilador.
-- `ddcutil`, opcional: apaga os monitores pelo cabo, e eles só voltam com o atalho.
+- `ddcutil`, opcional e só no KDE: apaga os monitores pelo cabo, e eles só voltam com o atalho.
 
 No Arch e derivados:
 
@@ -32,7 +32,19 @@ No Arch e derivados:
 sudo pacman -S --needed python-gobject gtk4 libadwaita gst-plugins-base gst-plugin-pipewire bluez ddcutil
 ```
 
-O FHub foi feito e testado no CachyOS. Em outras distribuições ainda não foi testado.
+No Debian, Ubuntu e Pop!_OS:
+
+```
+sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gst-plugins-base-1.0 gstreamer1.0-plugins-base gstreamer1.0-gl gstreamer1.0-pipewire bluez
+```
+
+No Fedora:
+
+```
+sudo dnf install python3-gobject gtk4 libadwaita gstreamer1-plugins-base pipewire-gstreamer bluez
+```
+
+Feito e testado no CachyOS (KDE) e no Pop!_OS 26.04 (COSMIC). No GNOME e em outros ambientes ainda não foi testado de verdade.
 
 ## Como usar
 

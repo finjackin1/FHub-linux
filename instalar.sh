@@ -12,6 +12,14 @@ except (ImportError, ValueError) as e: sys.exit(f"Falta um programa necessário:
 Gst.init(None)
 falta = [x for x in ("pipewiresrc", "videoscale", "videoconvert", "appsink") if not Gst.ElementFactory.find(x)]
 if falta: sys.exit("Faltam partes do GStreamer: " + ", ".join(falta) + "\nVeja os requisitos no README.md.")
+if not all(Gst.ElementFactory.find(x) for x in ("glupload", "glshader", "gldownload")):
+    # não impede de usar: só fica mais pesado
+    import shutil
+    print("Aviso: falta a parte do GStreamer que usa a placa de vídeo. O FHub funciona, mas gasta mais processador.")
+    como = next((c for p, c in (("apt", "apt install gstreamer1.0-gl"), ("dnf", "dnf install gstreamer1-plugins-base"),
+                                ("pacman", "pacman -S gst-plugins-base-libs"), ("zypper", "zypper install gstreamer-plugins-base")) if shutil.which(p)), None)
+    print(f"  Para ficar leve: sudo {como}" if como else "  Para ficar leve, instale o plugin OpenGL do GStreamer (libgstopengl.so).")
+    print("  Depois feche com `fhub sair` e abra de novo.")
 P
 sudo install -m644 "$D/70-robobloq.rules" /etc/udev/rules.d/70-robobloq.rules
 sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=hidraw

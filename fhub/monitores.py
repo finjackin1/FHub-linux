@@ -1,10 +1,11 @@
-"""Apagar os monitores (KDE). Porte de AmbiSync/Monitor.cs, sem a animação.
-Volta com mouse ou teclado: DPMS do KWin.
-Volta só com o atalho: monitor com DDC/CI vai para espera pelo cabo (D6=04) e o KDE nem fica sabendo; quem não tem DDC sai da área de
+"""Apagar os monitores. Porte de AmbiSync/Monitor.cs, sem a animação.
+Volta com mouse ou teclado: DPMS do ambiente (telas.py).
+Volta só com o atalho (KDE): monitor com DDC/CI vai para espera pelo cabo (D6=04) e o KDE nem fica sabendo; quem não tem DDC sai da área de
 trabalho. Na volta, um ciclo de sinal acorda o monitor em espera (o AOC não volta só com D6=01).
 A marca em disco traz tudo de volta se o FHub cair com os monitores apagados."""
 import json, re, shutil, subprocess, threading, time
 from gi.repository import Gio, GLib
+from . import telas
 from .config import ARQ
 from .fita import tela_apagada
 
@@ -18,7 +19,7 @@ def rodar(*cmd, espera=15):
     return r.stdout
 
 
-def dpms(v): rodar("kscreen-doctor", "--dpms", "on" if v else "off")
+def dpms(v): telas.energia(v)
 
 
 def saidas():
@@ -65,7 +66,7 @@ class Monitores:
         self.apagar()
 
     def apagar(self):
-        if not shutil.which("kscreen-doctor"): raise ValueError("apagar os monitores só funciona no KDE")
+        if not telas.meio(): raise ValueError("este ambiente não deixa programas apagarem os monitores")
         if not (self.apagados or self._ocupado): self._ocupado = True; self._fundo(self._apagar)
 
     def acender(self): self._fundo(self._acender, "pedido")
@@ -82,6 +83,7 @@ class Monitores:
         finally: self._ocupado = False; self.mudou()
 
     def _cabo(self):
+        if telas.meio() != "kde": self.log("monitores: voltar só com o atalho é só no KDE; apago do jeito comum"); return False
         ddc, tem = com_ddc(), saidas()
         ddc = {c: b for c, b in ddc.items() if c in tem}
         if not ddc: self.log("monitores: nenhum aceita DDC/CI; apago pelo KDE"); return False
@@ -100,12 +102,22 @@ class Monitores:
         self._fundo(self._vigiar)
 
     def _vigiar(self):
-        """Quem acorda é o KWin. No começo um tremor do mouse não vale: apaga de novo."""
+        """Quem acorda é o ambiente ou, se ele não faz isso, o FHub. No começo um tremor do mouse não vale: apaga de novo."""
         t0, viu = time.monotonic(), False
+        uso = None if telas.meio() == "kde" else telas.Uso()
+        try: self._esperar(t0, viu, uso)
+        except (OSError, subprocess.SubprocessError) as e: self.log(f"monitores: {e}"); self.apagados = False; self.mudou()
+        finally:
+            if uso: uso.fechar()
+
+    def _esperar(self, t0, viu, uso):
         while self.apagados and not self.pelo_cabo:
             time.sleep(.25)
-            if tela_apagada(): viu = True; continue
-            dt = time.monotonic() - t0
+            dt, mexeu = time.monotonic() - t0, bool(uso and uso.mexeu())
+            if tela_apagada():
+                viu = True
+                if mexeu and dt >= CARENCIA: dpms(True)
+                continue
             if not viu and dt < 4: continue
             if viu and dt < CARENCIA: dpms(False); continue
             self.apagados, self._voltou = False, time.monotonic(); self.log("monitores: acesos"); self.mudou()

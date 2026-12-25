@@ -3,7 +3,7 @@ a linha (nome, controle principal, chave), sempre à vista; as configs rápidas;
 Nenhum aberto: os três mostram as rápidas e dividem a janela. Um aberto: ele fica com o espaço e os outros viram só a linha."""
 import math, re, time
 from gi.repository import Adw, Gdk, GLib, Gtk
-from . import atalhos
+from . import atalhos, telas
 from .atalhos import CORES
 
 LARGURA, ALTURA = 802, 680
@@ -286,8 +286,8 @@ class Janela(Adw.ApplicationWindow):
         self.add_controller(self.tec)
         self.connect("notify::is-active", lambda *_: None if self.is_active() else self.parar_captura())
         self.abrir_cartao(None)
-        GLib.timeout_add(50, self._animar)
-        GLib.timeout_add_seconds(20, lambda: (self.atualizar(), True)[1])
+        self._relogios, self._vista = [], None
+        self.connect("map", lambda *_: self._relogio(True)); self.connect("unmap", lambda *_: self._relogio(False))
 
     def _fechar(self, *_): self.parar_captura(); self.set_visible(False); return True
 
@@ -341,7 +341,7 @@ class Janela(Adw.ApplicationWindow):
             s.connect("notify::active", lambda s, _p: muda(**{chave: s.get_active()}))
             return linha(rotulo(texto, xalign=0, hexpand=True), s)
         op1, op2 = opcao("Monitor apagado apaga a fita", "segue_monitor"), opcao("Acender só com o atalho", "volta_so_atalho")
-        self.dica_mon = rotulo("", "estado", xalign=0, wrap=True)
+        self.dica_mon = rotulo("", "estado", xalign=0, wrap=True); self.no_kde = telas.meio() == "kde"
         modos.set_hexpand(False); modos.set_size_request(290, -1); self.p_fita.set_hexpand(True)
         self.k_fita = Cartao(self, "fita", self._d_fita, lambda v: app.mudar_fita(ligada=v), self.d_brilho,
                              coluna(linha(modos, self.p_fita, esp=24), self.d_temp, esp=10), coluna(self.area),
@@ -399,8 +399,8 @@ class Janela(Adw.ApplicationWindow):
         self.b_modo[f["modo"]].set_active(True); self.p_fita.por(f["cor"], not tela)
         self.d_temp.por(f["temperatura"]); self.d_brilho.por(f["brilho"] / 2.55); self.d_sat.por(f["saturacao"]); self.d_gama.por(f["gama"])
         tem = any(a["cmd"] == "fita monitores" for a in app.cfg["atalhos"]["lista"])
-        self.dica_mon.set_visible(f["volta_so_atalho"] and not tem)
-        self.dica_mon.set_label("Sem atalho definido, eles voltam com mouse ou teclado.")
+        self.dica_mon.set_visible(f["volta_so_atalho"] and not (tem and self.no_kde))
+        self.dica_mon.set_label("Sem atalho definido, eles voltam com mouse ou teclado." if self.no_kde else "Neste ambiente eles voltam com mouse ou teclado. Voltar só com o atalho funciona no KDE.")
         for d in (self.d_sat, self.d_gama): d.set_sensitive(tela)  # a cor fixa vai como foi escolhida
         self.k_vent.estado.set_label(app.txt_vent()); self.k_vent.chave.set_active(v.vel > 0); self.b_vel[v.vel].set_active(True)
         for w in self.so_vent: w.set_sensitive(v.conectado)
@@ -416,10 +416,17 @@ class Janela(Adw.ApplicationWindow):
         self._quieto = False
 
     # ------------------------------------------------------------ desenhos
+    def _relogio(self, anda):
+        """Só com a janela na tela: escondida, nada roda."""
+        for r in self._relogios: GLib.source_remove(r)
+        self._relogios = [GLib.timeout_add(50, self._animar), GLib.timeout_add_seconds(20, lambda: (self.atualizar(), True)[1])] if anda else []
+
     def _animar(self):
         if self.is_visible():
-            self.k_fita.area.queue_draw()
-            if self.k_fita.aberto: self.area.queue_draw()
+            vista = self.app.fita.ultimas
+            if vista != self._vista:  # as luzes só são redesenhadas quando mudam
+                self._vista = vista; self.k_fita.area.queue_draw()
+                if self.k_fita.aberto: self.area.queue_draw()
             if self.app.vent.vel and self.app.vent.conectado and self.get_settings().get_property("gtk-enable-animations"):
                 self._giro += .12 * self.app.vent.vel; self.k_vent.area.queue_draw(); self.a_vent.queue_draw()
         return True

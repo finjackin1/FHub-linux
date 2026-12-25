@@ -1,5 +1,5 @@
-"""Atalhos globais. A lista mora no config do FHub; daqui ela vai para o KDE (KGlobalAccel, por D-Bus) ou para o arquivo do COSMIC."""
-import hashlib, json, os, re, shlex, subprocess
+"""Atalhos globais. A lista mora no config do FHub; daqui ela vai para o KDE (KGlobalAccel, por D-Bus), o arquivo do COSMIC ou os atalhos do GNOME."""
+import contextlib, fcntl, hashlib, json, os, re, shlex, subprocess
 from pathlib import Path
 from gi.repository import Gdk, Gio, GLib
 
@@ -7,6 +7,7 @@ PASTA = "com.system76.CosmicSettings.Shortcuts/v1"
 ARQ = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "cosmic" / PASTA / "custom"
 PADRAO = Path("/usr/share/cosmic") / PASTA / "defaults"
 CMD = str(Path.home() / ".local/bin/fhub")
+AMBIENTE = os.environ.get("XDG_CURRENT_DESKTOP", "").split(":")
 MODS = ("Super", "Ctrl", "Alt", "AltGr", "Shift")
 CORES = {"vermelho": "#ff0000", "laranja": "#ff7000", "amarelo": "#ffd000", "verde": "#00ff00", "ciano": "#00ffff", "azul": "#0000ff",
          "roxo": "#8000ff", "rosa": "#ff40a0", "branco": "#ffffff"}
@@ -212,16 +213,26 @@ def _ler(p): return separar(p.read_text()) if p.exists() else []
 def do_cosmic(): return [a for e in _ler(ARQ) if (a := _entrada(e)) and a["cmd"]]
 
 
+@contextlib.contextmanager
+def trava_cosmic():
+    """FAH, FHub e Mirra mudam o mesmo arquivo, muitas vezes juntos, quando a sessão abre."""
+    with open(Path(GLib.get_user_runtime_dir()) / "atalhos-cosmic.lock", "w") as f: fcntl.flock(f, fcntl.LOCK_EX); yield
+
+
 class COSMIC:
     def __init__(self, nomes): self.nomes = nomes
 
     def aplicar(self, lista):
-        itens = [e for e in _ler(ARQ) if not ((a := _entrada(e)) and a["cmd"])]
+        with trava_cosmic(): self._gravar(lista)
+
+    def _gravar(self, lista):
+        tem = _ler(ARQ); itens = [e for e in tem if not ((a := _entrada(e)) and a["cmd"])]
         aspas = lambda t: json.dumps(t, ensure_ascii=False)
         for a in lista:
             if "AltGr" in a["mods"]: continue  # não existe no arquivo do COSMIC
             mods = ", ".join(m for m in MODS if m in a["mods"])
             itens.append(f'(modifiers: [{mods}], key: "{a["tecla"]}", description: Some({aspas(self.nomes().get(a["cmd"], a["cmd"]))})): Spawn({aspas(CMD + " " + a["cmd"])})')
+        if itens == tem: return
         ARQ.parent.mkdir(parents=True, exist_ok=True)
         tmp = ARQ.with_name("custom.tmp")
         tmp.write_text("{\n" + "".join(f"    {e},\n" for e in itens) + "}\n")
@@ -236,6 +247,50 @@ class COSMIC:
     def soltar(self): pass
 
 
+# ---------------------------------------------------------------- GNOME
+class GNOME:
+    """Configurações > Teclado > atalhos personalizados."""
+    ESQ = "org.gnome.settings-daemon.plugins.media-keys"
+    BASE = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/"
+    GMODS = {"Super": "<Super>", "Ctrl": "<Control>", "Alt": "<Alt>", "Shift": "<Shift>"}
+
+    def __init__(self, nomes): self.nomes = nomes
+
+    @classmethod
+    def tem(cls):
+        f = Gio.SettingsSchemaSource.get_default()
+        return bool({"GNOME", "Unity", "Budgie"} & set(AMBIENTE) and f and f.lookup(cls.ESQ, True) and f.lookup(cls.ESQ + ".custom-keybinding", True))
+
+    def _um(self, onde): return Gio.Settings.new_with_path(self.ESQ + ".custom-keybinding", onde)
+    def _combo(self, a): return "".join(m for k, m in self.GMODS.items() if k in a["mods"]) + a["tecla"]
+    def _todos(self): return list(Gio.Settings.new(self.ESQ).get_strv("custom-keybindings"))
+    def _outros(self): return [p for p in self._todos() if not p.startswith(self.BASE + "fhub-")]
+
+    def aplicar(self, lista):
+        tem, outros, meus = self._todos(), self._outros(), []
+        for a in lista:
+            if "AltGr" in a["mods"]: continue
+            b = self._combo(a); p = f"{self.BASE}fhub-{hashlib.sha1(b.lower().encode()).hexdigest()[:8]}/"; u = self._um(p); meus.append(p)
+            for k, v in (("name", "FHub: " + self.nomes().get(a["cmd"], a["cmd"])), ("command", CMD + " " + a["cmd"]), ("binding", b)): u.set_string(k, v)
+        for p in set(tem) - set(outros) - set(meus): [self._um(p).reset(k) for k in ("name", "command", "binding")]
+        if outros + meus != tem: Gio.Settings.new(self.ESQ).set_strv("custom-keybindings", outros + meus)
+        Gio.Settings.sync()
+
+    def ocupado(self, a):
+        b = self._combo(a).lower()
+        return "outro atalho seu no GNOME" if any(self._um(p).get_string("binding").lower() == b for p in self._outros()) else None
+
+    def soltar(self): pass
+
+
+class Nenhum:
+    """O ambiente não deixa programas criarem atalhos: o FHub diz isso em vez de fingir que funcionou."""
+    def aplicar(self, lista):
+        if lista: raise ValueError("Este ambiente não deixa o FHub criar atalhos. Crie nas configurações dele com o comando: " + CMD + " " + lista[-1]["cmd"])
+    def ocupado(self, a): return None
+    def soltar(self): pass
+
+
 # ---------------------------------------------------------------- o que o resto do FHub usa
 class Atalhos:
     def __init__(self, cfg, executar, log):
@@ -243,11 +298,11 @@ class Atalhos:
         if not self.c["importado"]:
             try: self.c.update(lista=do_cosmic(), importado=True); cfg.gravar()
             except (OSError, ValueError) as e: log(f"atalhos: não importei os do COSMIC ({e})")
-        if "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "").split(":"):
+        if "KDE" in AMBIENTE:
             self.sis = KDE(self._apertou, self.nomes, log)
             # aplica quando o KGlobalAccel aparece, e de novo se ele reiniciar
             Gio.bus_watch_name(Gio.BusType.SESSION, KDE.NOME, Gio.BusNameWatcherFlags.AUTO_START, lambda *_: self._tentar(), None)
-        else: self.sis = COSMIC(self.nomes); self._tentar()
+        else: self.sis = COSMIC(self.nomes) if "COSMIC" in AMBIENTE else GNOME(self.nomes) if GNOME.tem() else Nenhum(); self._tentar()
 
     def nomes(self): return {c: f"{MODULOS[m]}: {n}" for m, l in funcoes(self.cfg).items() for c, n in l}
     def do_modulo(self, m): return [a for a in self.c["lista"] if a["cmd"].split()[0] == m]
